@@ -26,6 +26,8 @@ export default function Home() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [history, setHistory] = useState<{ datetime: string; diary: string }[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
 
   React.useEffect(() => {
     setMounted(true);
@@ -35,7 +37,7 @@ export default function Home() {
     if (!diaryText.trim()) return;
     
     setIsAnalyzing(true);
-    setResult(null); // 분석 시작 시 이전 결과 초기화
+    setResult(null);
 
     try {
       const response = await fetch("/api/analyze", {
@@ -57,7 +59,63 @@ export default function Home() {
     } finally {
       setIsAnalyzing(false);
     }
+  };
 
+  const handleRestart = () => {
+    if (confirm("일기를 초기화하시겠습니까? 작성 중인 내용은 사라집니다.")) {
+      setDiaryText("");
+      setResult(null);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!diaryText.trim()) {
+      alert("저장할 내용이 없습니다.");
+      return;
+    }
+
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyEZ6GsGoD_XUG--gSmgYDDHRpkTeYCWcghldosFTreyiQZx-p9TQx6kkDd2oPRcqbwfA/exec";
+
+    try {
+      await fetch(GOOGLE_SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          datetime: new Date().toLocaleString("ko-KR"),
+          diary: diaryText,
+        }),
+      });
+
+      alert("구글 시트에 일기가 안전하게 기록되었습니다.");
+      handleLoad(); // 저장 후 목록 갱신
+    } catch (error) {
+      console.error("Save error:", error);
+      alert("저장 중 오류가 발생했습니다.");
+    }
+  };
+
+  const handleLoad = async () => {
+    setIsLoadingHistory(true);
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyEZ6GsGoD_XUG--gSmgYDDHRpkTeYCWcghldosFTreyiQZx-p9TQx6kkDd2oPRcqbwfA/exec";
+
+    try {
+      const response = await fetch(GOOGLE_SCRIPT_URL);
+      if (!response.ok) throw new Error("데이터를 가져오는 데 실패했습니다.");
+      
+      const data = await response.json();
+      // 데이터가 배열인지 확인 후 최신순 정렬
+      if (Array.isArray(data)) {
+        setHistory(data.slice(1).reverse()); // 헤더 제외하고 역순
+      }
+    } catch (error) {
+      console.error("Load error:", error);
+      alert("일기를 불러오는 중 오류가 발생했습니다. Apps Script의 doGet 설정을 확인해 주세요.");
+    } finally {
+      setIsLoadingHistory(false);
+    }
   };
 
   const currentDate = new Date();
@@ -67,20 +125,42 @@ export default function Home() {
   const time = mounted ? currentDate.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : "";
 
   return (
-    <div className="min-h-screen bg-[#f1f5f9] flex flex-col items-center py-12 px-6">
+    <div className="min-h-screen bg-[#f1f5f9] flex flex-col items-center py-12 px-6 font-sans">
       <div className="w-full max-w-2xl flex flex-col gap-8">
         {/* Header */}
-        <header className="flex justify-between items-end">
+        <header className="flex justify-between items-start">
           <div className="flex flex-col">
             <h1 className="text-7xl font-bold text-slate-300 tracking-tighter opacity-70 leading-none">
               {month}월 {day}일
             </h1>
           </div>
-          <div className="text-right">
-            <h2 className="text-2xl font-semibold text-slate-800">아침의 사색</h2>
-            <p className="text-sm font-medium text-slate-500 mt-1 uppercase tracking-widest min-h-[1.25rem]">
-              {mounted && `${dayName} • ${time}`}
-            </p>
+          <div className="text-right flex flex-col gap-3">
+            <div>
+              <p className="text-sm font-medium text-slate-500 mt-1 uppercase tracking-widest min-h-[1.25rem]">
+                {mounted && `${dayName} • ${time}`}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={handleLoad}
+                disabled={isLoadingHistory}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-500 bg-white/70 border border-slate-200 rounded-lg hover:bg-slate-50 transition-all flex items-center gap-1 shadow-sm disabled:opacity-50"
+              >
+                🕗 {isLoadingHistory ? "불러오는 중..." : "목록"}
+              </button>
+              <button
+                onClick={handleRestart}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-500 bg-white/50 border border-slate-200 rounded-lg hover:bg-slate-50 transition-all shadow-sm"
+              >
+                재시작
+              </button>
+              <button
+                onClick={handleSave}
+                className="px-4 py-1.5 text-xs font-semibold text-white bg-slate-800 rounded-lg hover:bg-slate-700 transition-all shadow-sm"
+              >
+                저장
+              </button>
+            </div>
           </div>
         </header>
 
@@ -115,7 +195,7 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Sentiment Icons Area */}
+        {/* Sentiment Area */}
         <section className="flex flex-col items-center gap-6 mt-4">
           {result?.title && (
             <h3 className="text-2xl font-bold text-slate-800 animate-in fade-in zoom-in duration-500 bg-white/50 px-6 py-2 rounded-2xl shadow-sm border border-white/20">
@@ -145,7 +225,7 @@ export default function Home() {
           </div>
         </section>
 
-        {/* AI Analysis Result Area */}
+        {/* AI Result Area */}
         {result && (
           <section className="glass-card rounded-[40px] p-10 flex flex-col gap-6 shadow-2xl animate-in fade-in slide-in-from-bottom-8 duration-700 border border-white/40">
             {(() => {
@@ -190,9 +270,29 @@ export default function Home() {
             </div>
           </section>
         )}
+
+        {/* History Area */}
+        {history.length > 0 && (
+          <section className="flex flex-col gap-4 mt-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <h3 className="text-xl font-bold text-slate-800 px-2">과거 일기 기록</h3>
+            <div className="flex flex-col gap-3">
+              {history.map((item, idx) => (
+                <div 
+                  key={idx} 
+                  className="bg-white/60 backdrop-blur-sm p-6 rounded-[30px] border border-white/40 shadow-sm hover:shadow-md transition-all cursor-pointer group"
+                  onClick={() => setDiaryText(item.diary)}
+                >
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-wider">{item.datetime}</span>
+                    <span className="text-[10px] text-slate-400 group-hover:text-slate-600 transition-colors">클릭하여 불러오기</span>
+                  </div>
+                  <p className="text-slate-600 line-clamp-2 text-sm leading-relaxed">{item.diary}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );
 }
-
-
